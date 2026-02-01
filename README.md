@@ -1,1 +1,2 @@
-# AURA-OS
+# AURA OS
+An OS
