@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AuraOS</title>
+    <style>
+        :root {
+            --aura-accent: #00f2ff;
+            --aura-bg: rgba(10, 10, 15, 0.85);
+            /* Refined border logic for glass depth */
+            --aura-border-light: rgba(255, 255, 255, 0.2);
+            --aura-border-dark: rgba(0, 0, 0, 0.3);
+            --text-color: #ffffff;
+            --blur: blur(35px);
+            /* SVG Noise Texture for realistic frosted glass */
+            --glass-noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3%3Ffilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+        }
+
+        * { box-sizing: border-box; cursor: none !important; user-select: none; font-family: 'Inter', sans-serif; outline: none; }
+
+        body, html {
+            margin: 0; padding: 0; height: 100vh; width: 100vw;
+            background: #050505 url('https://images.unsplash.com/photo-1477346611705-65d1883cee1e?q=80&w=2670&auto=format&fit=crop') no-repeat center center fixed;
+            background-size: cover; overflow: hidden; color: var(--text-color);
+            transition: background 0.5s ease;
+        }
+
+        /* SYSTEM OVERLAYS */
+        #boot-screen, #shutdown-screen {
+            position: fixed; inset: 0; background: black; z-index: 200000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.8s ease;
+        }
+        .boot-orb { width: 50px; height: 50px; border: 3px solid var(--aura-accent); border-radius: 50%; border-top-color: transparent; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* CURSOR */
+        #aura-cursor {
+            position: fixed; width: 24px; height: 24px;
+            background: radial-gradient(circle, var(--aura-accent), transparent 70%);
+            border: 2px solid var(--aura-accent); border-radius: 50%;
+            pointer-events: none; z-index: 1000000; transform: translate3d(0,0,0); will-change: transform;
+        }
+
+        /* GLASS REFINEMENT CLASS */
+        .glass-panel {
+            background: var(--blur);
+            backdrop-filter: var(--blur);
+            position: relative;
+            overflow: hidden;
+            /* Multi-layered border for 3D effect */
+            border-top: 1px solid var(--aura-border-light);
+            border-left: 1px solid var(--aura-border-light);
+            border-right: 1px solid var(--aura-border-light);
+            border-bottom: 1px solid var(--aura-border-light);
+        }
+        
+        /* Noise Overlay layer */
+        .glass-panel::before {
+            content: ""; position: absolute; inset: 0;
+            background-image: var(--glass-noise);
+            opacity: 0.04; pointer-events: none; z-index: -1;
+        }
+
+        /* RIGHT CLICK MENU */
+        #context-menu {
+            position: fixed; border-radius: 12px;
+            width: 180px; display: none; flex-direction: column; z-index: 10000; padding: 5px;
+        }
+        .context-item { padding: 10px 15px; border-radius: 8px; font-size: 13px; }
+        .context-item:hover { background: var(--aura-accent); color: black; }
+
+        /* DOCK */
+        #dock {
+            position: fixed; left: 15px; top: 50%; transform: translateY(-50%);
+            border-radius: 28px;
+            padding: 15px; display: flex; flex-direction: column; gap: 15px; z-index: 1000;
+         
+        }
+        .dock-icon { width: 42px; height: 42px; border-radius: 12px; background: rgba(255,255,255,0.05); display: flex; align-items: center; justify-content: center; transition: 0.3s; }
+        .dock-icon:hover { background: var(--aura-accent); transform: scale(1.1) translateX(5px); }
+        .dock-icon img { width: 22px; filter: brightness(0) invert(1); }
+
+        /* CENTER START MENU */
+        #start-menu {
+            position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.9);
+            width: 400px; border-radius: 35px;
+            display: none; flex-direction: column; padding: 30px; z-index: 9999;
+            box-shadow: 0 50px 100px rgba(0,0,0,0.8); transition: 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        #start-menu.active { display: flex; transform: translate(-50%, -50%) scale(1); }
+
+        /* WINDOWS */
+        .window {
+            position: absolute; border-radius: 24px;
+            box-shadow: 0 40px 80px rgba(0,0,0,0.6); display: none; flex-direction: column; z-index: 500;
+        }
+        .win-header { position: relative; padding: 12px 20px; display: flex; justify-content: space-between; background: rgba(255,255,255,0.05); cursor: move; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .win-close-hidden { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; opacity: 0; cursor: pointer; z-index: 10; }
+        .win-close-ui { width: 14px; height: 14px; background: #ff5f56; border-radius: 50%; position: absolute; right: 20px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+
+        /* APP STYLES */
+        .btn { background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px; text-align: center; font-weight: 600; cursor: pointer; border: 1px solid rgba(255,255,255,0.05); }
+        .btn:hover { background: var(--aura-accent); color: black; border-color: transparent; }
+        #term-out { padding: 15px; height: 200px; overflow-y: auto; color: #00ff00; font-family: monospace; font-size: 12px; }
+        #term-in { background: transparent; border: none; color: white; width: 100%; padding: 0 15px 15px; font-family: monospace; }
+        .calc-display { padding: 20px; text-align: right; font-size: 28px; background: rgba(0,0,0,0.2); }
+        #notepad-area { width: 100%; height: 300px; background: transparent; border: none; color: white; padding: 20px; font-size: 15px; resize: none; cursor: text !important; }
+
+        /* FINDER STYLES */
+        .finder-list { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+        .file-item { display: flex; align-items: center; gap: 15px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.03); cursor: pointer; border: 1px solid transparent; }
+        .file-item:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.1); }
+        .file-item img { width: 20px; filter: brightness(0) invert(1); }
+
+        /* WALLPAPER PICKER */
+        .wallpaper-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 15px; }
+        .wp-thumb { aspect-ratio: 16/9; border-radius: 8px; border: 2px solid transparent; cursor: pointer; background-size: cover; background-position: center; transition: 0.2s; }
+        .wp-thumb:hover { border-color: var(--aura-accent); transform: scale(1.05); }
+
+        /* SETTINGS TOGGLE */
+        .toggle-container { display: flex; justify-content: space-between; align-items: center; margin-top: 15px; padding: 5px 0; }
+        .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(255,255,255,0.1); transition: .4s; border-radius: 34px; border: 1px solid rgba(255,255,255,0.1); }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--aura-accent); }
+        input:checked + .slider:before { transform: translateX(18px); background-color: black; }
+    </style>
+</head>
+<body oncontextmenu="showContext(event)" onclick="hideUI()">
+
+    <div id="boot-screen"><div class="boot-orb"></div><p style="margin-top:20px; letter-spacing:4px;">AURA OS</p></div>
+    <div id="shutdown-screen" style="display:none; opacity:0;"><p style="letter-spacing:4px;">SHUTTING DOWN...</p></div>
+
+    <div id="aura-cursor"></div>
+    <div id="top-info" style="position:fixed; top:20px; right:30px; font-weight:800;">AURA // <span id="clock" style="color:var(--aura-accent)">00:00</span></div>
+
+    <div id="context-menu" class="glass-panel">
+        <div class="context-item" onclick="openApp('app-settings')">Personalize</div>
+        <div class="context-item" onclick="toggleStart()">Applications</div>
+        <div class="context-item" onclick="initShutdown()">Shutdown</div>
+    </div>
+
+    <div id="dock" class="glass-panel" onclick="event.stopPropagation()">
+        <div class="dock-icon" onclick="toggleStart()"><img src="https://img.icons8.com/ios-filled/50/ffffff/circled-menu.png"></div>
+        <div class="dock-icon" onclick="openApp('app-finder')"><img src="https://img.icons8.com/ios-filled/50/ffffff/folder-invoices.png"></div>
+        <div class="dock-icon" onclick="openApp('app-term')"><img src="https://img.icons8.com/ios-filled/50/ffffff/command-line.png"></div>
+        <div class="dock-icon" onclick="openApp('app-settings')"><img src="https://img.icons8.com/ios-filled/50/ffffff/settings.png"></div>
+    </div>
+
+    <div id="start-menu" class="glass-panel" onclick="event.stopPropagation()">
+        <h2 style="font-weight:200; margin-bottom:20px;">Lumina<span style="font-weight:800; color:var(--aura-accent);">Core</span></h2>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <div class="btn" onclick="openApp('app-finder')">Finder</div>
+            <div class="btn" onclick="openApp('app-calc')">Calculator</div>
+            <div class="btn" onclick="openApp('app-note')">Notepad</div>
+            <div class="btn" onclick="openApp('app-term')">Terminal</div>
+            <div class="btn" onclick="openApp('app-settings')">Settings</div>
+            <div class="btn" onclick="initShutdown()">Power Off</div>
+        </div>
+    </div>
+
+    <div class="window glass-panel" id="app-finder" style="top:15%; left:20%; width:450px;">
+        <div class="win-header" onmousedown="drag(event, 'app-finder')"><span>Aura Finder</span><div class="win-close-ui"></div><div class="win-close-hidden" onclick="closeParent(this)"></div></div>
+        <div class="finder-list">
+            <div class="file-item" onclick="openApp('app-note')"><img src="https://img.icons8.com/ios-filled/50/ffffff/file.png"> <span>MyNotes.txt</span></div>
+            <div class="file-item" onclick="openApp('app-settings')"><img src="https://img.icons8.com/ios-filled/50/ffffff/settings.png"> <span>system_config.aura</span></div>
+            <div class="file-item" style="opacity:0.5;"><img src="https://img.icons8.com/ios-filled/50/ffffff/lock.png"> <span>root_core.sys (Locked)</span></div>
+        </div>
+    </div>
+
+    <div class="window glass-panel" id="app-calc" style="top:20%; left:30%; width:280px;">
+        <div class="win-header" onmousedown="drag(event, 'app-calc')"><span>Calc</span><div class="win-close-ui"></div><div class="win-close-hidden" onclick="closeParent(this)"></div></div>
+        <div class="calc-display" id="calc-display">0</div>
+        <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:5px; padding:15px;" onclick="doMath(event)">
+            <div class="btn">7</div><div class="btn">8</div><div class="btn">9</div><div class="btn">/</div>
+            <div class="btn">4</div><div class="btn">5</div><div class="btn">6</div><div class="btn">*</div>
+            <div class="btn">1</div><div class="btn">2</div><div class="btn">3</div><div class="btn">-</div>
+            <div class="btn">C</div><div class="btn">0</div><div class="btn">=</div><div class="btn">+</div>
+        </div>
+    </div>
+
+    <div class="window glass-panel" id="app-note" style="top:25%; left:35%; width:400px;">
+        <div class="win-header" onmousedown="drag(event, 'app-note')"><span>Notepad</span><div class="win-close-ui"></div><div class="win-close-hidden" onclick="closeParent(this)"></div></div>
+        <textarea id="notepad-area" placeholder="Write something..."></textarea>
+    </div>
+
+    <div class="window glass-panel" id="app-term" style="top:40%; left:40%; width:450px;">
+        <div class="win-header" onmousedown="drag(event, 'app-term')"><span>Terminal</span><div class="win-close-ui"></div><div class="win-close-hidden" onclick="closeParent(this)"></div></div>
+        <div id="term-out">AuraOS Terminal v1.2</div>
+        <input type="text" id="term-in" placeholder="> _">
+    </div>
+
+    <div class="window glass-panel" id="app-settings" style="top:15%; left:25%; width:400px;">
+        <div class="win-header" onmousedown="drag(event, 'app-settings')"><span>Settings</span><div class="win-close-ui"></div><div class="win-close-hidden" onclick="closeParent(this)"></div></div>
+        <div style="padding:25px;">
+            <p style="margin-bottom:10px; font-size:12px; opacity:0.6; text-transform:uppercase; letter-spacing:1px;">Accent Color</p>
+            <div style="display:flex; gap:10px; margin-bottom:25px;">
+                <div style="width:30px; height:30px; background:#00f2ff; border-radius:50%; box-shadow: 0 0 10px rgba(0,242,255,0.3);" onclick="setAccent('#00f2ff')"></div>
+                <div style="width:30px; height:30px; background:#bd644f; border-radius:50%;" onclick="setAccent('#bd644f')"></div>
+                <div style="width:30px; height:30px; background:#8a8c9d; border-radius:50%;" onclick="setAccent('#8a8c9d')"></div>
+                <div style="width:30px; height:30px; background:#69b449; border-radius:50%;" onclick="setAccent('#69b449')"></div>
+            </div>
+
+            <p style="margin-bottom:10px; font-size:12px; opacity:0.6; text-transform:uppercase; letter-spacing:1px;">Interface</p>
+            <div class="toggle-container">
+                <span style="font-size: 14px;">Show Clock</span>
+                <label class="switch">
+                    <input type="checkbox" id="clock-toggle" checked onclick="toggleClock()">
+                    <span class="slider"></span>
+                </label>
+            </div>
+            
+            <p style="margin-bottom:10px; margin-top:20px; font-size:12px; opacity:0.6; text-transform:uppercase; letter-spacing:1px;">Wallpapers</p>
+            <div class="wallpaper-grid">
+                <div class="wp-thumb" style="background-image:url('https://images.unsplash.com/photo-1477346611705-65d1883cee1e?q=80&w=2670')" onclick="setWallpaper('https://images.unsplash.com/photo-1477346611705-65d1883cee1e?q=80&w=2670')"></div>
+                <div class="wp-thumb" style="background-image:url('https://4kwallpapers.com/images/wallpapers/green-leaves-ferns-leaf-background-spring-closeup-5k-2560x1440-2445.jpg')" onclick="setWallpaper('https://4kwallpapers.com/images/wallpapers/green-leaves-ferns-leaf-background-spring-closeup-5k-2560x1440-2445.jpg')"></div>
+                <div class="wp-thumb" style="background-image:url('https://static.vecteezy.com/system/resources/previews/005/489/311/original/beautiful-brown-color-gradient-background-free-vector.jpg')" onclick="setWallpaper('https://static.vecteezy.com/system/resources/previews/005/489/311/original/beautiful-brown-color-gradient-background-free-vector.jpg')"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let auraZ = 600;
+        function focusWindow(el) { auraZ++; el.style.zIndex = auraZ; }
+
+        window.onload = () => {
+            setTimeout(() => { document.getElementById('boot-screen').style.opacity = '0'; setTimeout(() => document.getElementById('boot-screen').style.display = 'none', 800); }, 1500);
+            document.getElementById('notepad-area').value = localStorage.getItem('aura_note') || "";
+        };
+
+        function initShutdown() { 
+            const s = document.getElementById('shutdown-screen'); s.style.display = 'flex'; 
+            setTimeout(() => { s.style.opacity = '1'; setTimeout(() => location.reload(), 1500); }, 50);
+        }
+
+        const cursor = document.getElementById('aura-cursor');
+        let mx = 0, my = 0, cx = 0, cy = 0;
+        document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; });
+        function cursorLoop() { cx += (mx - cx) * 0.35; cy += (my - cy) * 0.35; cursor.style.transform = `translate3d(${cx - 12}px, ${cy - 12}px, 0)`; requestAnimationFrame(cursorLoop); }
+        cursorLoop();
+
+        function showContext(e) { e.preventDefault(); const m = document.getElementById('context-menu'); m.style.display = 'flex'; m.style.left = e.clientX+'px'; m.style.top = e.clientY+'px'; }
+        function toggleStart() { document.getElementById('start-menu').classList.toggle('active'); }
+        function hideUI() { document.getElementById('start-menu').classList.remove('active'); document.getElementById('context-menu').style.display = 'none'; }
+        
+        function openApp(id) { const el = document.getElementById(id); el.style.display = 'flex'; focusWindow(el); hideUI(); }
+        function closeApp(id) { document.getElementById(id).style.display = 'none'; }
+        function setAccent(c) { document.documentElement.style.setProperty('--aura-accent', c); }
+        function setWallpaper(url) { document.body.style.backgroundImage = `url('${url}')`; }
+        function closeParent(el) { const win = el.closest('.window'); if (win) closeApp(win.id); }
+
+        function toggleClock() {
+            const topInfo = document.getElementById('top-info');
+            topInfo.style.display = document.getElementById('clock-toggle').checked ? 'block' : 'none';
+        }
+
+        document.getElementById('notepad-area').addEventListener('input', (e) => { localStorage.setItem('aura_note', e.target.value); });
+
+        let q = ""; function doMath(e) {
+            const v = e.target.innerText; const d = document.getElementById('calc-display');
+            if(v === "C") q = ""; else if(v === "=") { try { q = String(Function('"use strict"; return (' + q + ')')()) } catch { q = "Error"; } } else q += v;
+            d.innerText = q || "0";
+        }
+
+        function drag(e, id) {
+            const el = document.getElementById(id); focusWindow(el);
+            let x = e.clientX - el.offsetLeft, y = e.clientY - el.offsetTop;
+            document.onmousemove = (ev) => { el.style.left = (ev.clientX - x) + 'px'; el.style.top = (ev.clientY - y) + 'px'; };
+            document.onmouseup = () => { document.onmousemove = null; };
+        }
+
+        setInterval(() => { const d = new Date(); document.getElementById('clock').innerText = d.getHours() + ":" + String(d.getMinutes()).padStart(2, '0'); }, 1000);
+    </script>
+</body>
+</html>
